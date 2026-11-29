@@ -154,7 +154,7 @@ export async function POST(request: Request) {
       toolsUsed: executedTools.map((t) => t.name),
     });
   } catch (err) {
-    console.error("POST /api/ask error:", err instanceof Error ? err.name : "Error");
+    console.error("POST /api/ask error:", err instanceof Error ? `${err.name}: ${err.message}` : String(err), "model:", process.env.GEMINI_MODEL ?? "gemini-3.8-flash");
     return NextResponse.json(
       {
         error: "Could not answer right now. Check Customers or Dashboard directly.",
