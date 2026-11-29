@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+:root {
+  --ledgr-ink: #0B3D2E;
+  --ledgr-ink-700: #145A43;
+  --ledgr-mint: #DFF3E8;
+  --ledgr-cream: #FBF6E9;
+  --ledgr-gold: #F2B63D;
+  --ledgr-terracotta: #C8452D;
+  --ledgr-text: #14201B;
+  --ledgr-muted: #5B6B63;
+  --ledgr-surface: #FFFFFF;
+  --ledgr-border: #D6E3DC;
+}
+
+.dark {
+  --ledgr-ink: #145A43;
+  --ledgr-ink-700: #1E7559;
+  --ledgr-mint: #123328;
+  --ledgr-cream: #0D1613;
+  --ledgr-gold: #F2B63D;
+  --ledgr-terracotta: #E86A53;
+  --ledgr-text: #F2F7F4;
+  --ledgr-muted: #9FB2A8;
+  --ledgr-surface: #14201B;
+  --ledgr-border: #253830;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --ledgr-ink: #145A43;
+    --ledgr-ink-700: #1E7559;
+    --ledgr-mint: #123328;
+    --ledgr-cream: #0D1613;
+    --ledgr-gold: #F2B63D;
+    --ledgr-terracotta: #E86A53;
+    --ledgr-text: #F2F7F4;
+    --ledgr-muted: #9FB2A8;
+    --ledgr-surface: #14201B;
+    --ledgr-border: #253830;
+  }
+}
+
+@theme inline {
+  --color-ink: var(--ledgr-ink);
+  --color-ink-700: var(--ledgr-ink-700);
+  --color-mint: var(--ledgr-mint);
+  --color-cream: var(--ledgr-cream);
+  --color-gold: var(--ledgr-gold);
+  --color-terracotta: var(--ledgr-terracotta);
+  --color-text: var(--ledgr-text);
+  --color-muted: var(--ledgr-muted);
+  --color-surface: var(--ledgr-surface);
+  --color-border: var(--ledgr-border);
+
+  --font-display: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-urdu: var(--font-urdu), "Noto Naskh Arabic", serif;
+}
+
+html,
+body {
+  background-color: var(--ledgr-cream);
+  color: var(--ledgr-text);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[dir="rtl"] body {
+  font-family: var(--font-urdu), var(--font-inter), sans-serif;
+}
+
+/* Ledgr Logo 700ms intro animation: L draws in, then gold promise dot drops */
+@keyframes ledgr-draw-l {
+  0% {
+    stroke-dashoffset: 60;
+  }
+  70%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ledgr-drop-dot {
+  0%,
+  55% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.5);
+  }
+  85% {
+    opacity: 1;
+    transform: translateY(1px) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ledgr-record-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.32);
+    opacity: 0.72;
+  }
+}
+
+.ledgr-l-animate {
+  stroke-dasharray: 60;
+  stroke-dashoffset: 60;
+  animation: ledgr-draw-l 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ledgr-dot-animate {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: ledgr-drop-dot 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ledgr-dot-recording {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ledgr-record-pulse 1100ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ledgr-l-animate {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .ledgr-dot-animate {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .ledgr-dot-recording {
+    animation: none;
+  }
+}
