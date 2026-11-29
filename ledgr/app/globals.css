@@ -53,8 +53,8 @@
   --color-surface: var(--ledgr-surface);
   --color-border: var(--ledgr-border);
 
-  --font-display: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sora), var(--font-urdu), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), var(--font-urdu), ui-sans-serif, system-ui, sans-serif;
   --font-urdu: var(--font-urdu), "Noto Naskh Arabic", serif;
 }
 
@@ -66,8 +66,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-html[dir="rtl"] body {
-  font-family: var(--font-urdu), var(--font-inter), sans-serif;
+html[dir="rtl"] body,
+html[dir="rtl"] .font-display {
+  font-family: var(--font-urdu), var(--font-sora), var(--font-inter), sans-serif;
 }
 
 /* Ledgr Logo 700ms intro animation: L draws in, then gold promise dot drops */
