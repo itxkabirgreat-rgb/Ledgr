@@ -18,6 +18,14 @@ interface PageProps {
   params: Promise<{ id: string }>;
 }
 
+type DetailEntryRow = BalanceEntry &
+  AgingEntry & {
+    note: string;
+    source: string;
+    voided_at: string | null;
+    confirmation_status: string | null;
+  };
+
 export default async function CustomerDetailPage({ params }: PageProps) {
   const session = await getSession();
   if (!session) redirect("/login");
@@ -55,7 +63,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const [entries, promiseRows] = await Promise.all([
+  const [rawEntries, rawPromiseRows] = await Promise.all([
     sql`
       SELECT e.id, e.type, e.amount_pkr, e.note,
              e.occurred_on::text AS occurred_on, e.source, e.status,
@@ -66,23 +74,18 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         ON c.entry_id = e.id AND c.shop_id = ${session.shopId}
       WHERE e.shop_id = ${session.shopId} AND e.customer_id = ${id}
       ORDER BY e.occurred_on DESC, e.created_at DESC
-    ` as Promise<
-      (BalanceEntry &
-        AgingEntry & {
-          note: string;
-          source: string;
-          voided_at: string | null;
-          confirmation_status: string | null;
-        })[]
-    >,
+    `,
     sql`
       SELECT id, entry_id, promised_date::text AS promised_date, promised_amount_pkr,
              status, resolved_by_entry_id, resolved_at, created_at
       FROM promises
       WHERE shop_id = ${session.shopId} AND customer_id = ${id}
       ORDER BY promised_date DESC, created_at DESC
-    ` as Promise<PromiseRecord[]>,
+    `,
   ]);
+
+  const entries = rawEntries as DetailEntryRow[];
+  const promiseRows = rawPromiseRows as PromiseRecord[];
 
   const paymentEntries: PaymentForAllocation[] = entries
     .filter((e) => e.type === "payment")

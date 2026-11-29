@@ -8,6 +8,25 @@ import { derivePromiseState, type StoredPromiseStatus } from "@/lib/promises";
 import { isValidUiLanguage, type UiLanguage } from "@/lib/i18n";
 import { CustomersClient, type CustomerListItem } from "./CustomersClient";
 
+interface CustomerRow {
+  id: string;
+  name: string;
+  aliases: string[];
+  phone: string | null;
+  relationship: "new" | "regular" | "family";
+  notes: string;
+}
+
+type CustomerEntryRow = BalanceEntry & AgingEntry & { customer_id: string };
+
+interface CustomerPromiseRow {
+  id: string;
+  customer_id: string;
+  promised_date: string;
+  status: StoredPromiseStatus;
+  resolved_at: string | null;
+}
+
 export default async function CustomersPage() {
   const session = await getSession();
   if (!session) redirect("/login");
@@ -19,41 +38,28 @@ export default async function CustomersPage() {
   const sql = getSql();
   const now = new Date();
 
-  const [customers, entries, promises] = await Promise.all([
+  const [rawCustomers, rawEntries, rawPromises] = await Promise.all([
     sql`
       SELECT id, name, aliases, phone, relationship, notes
       FROM customers
       WHERE shop_id = ${session.shopId} AND archived = false
       ORDER BY created_at DESC
-    ` as Promise<
-      {
-        id: string;
-        name: string;
-        aliases: string[];
-        phone: string | null;
-        relationship: "new" | "regular" | "family";
-        notes: string;
-      }[]
-    >,
+    `,
     sql`
       SELECT id, customer_id, type, amount_pkr, occurred_on::text AS occurred_on, status, created_at
       FROM entries
       WHERE shop_id = ${session.shopId}
-    ` as Promise<(BalanceEntry & AgingEntry & { customer_id: string })[]>,
+    `,
     sql`
       SELECT id, customer_id, promised_date::text AS promised_date, status, resolved_at
       FROM promises
       WHERE shop_id = ${session.shopId} AND status != 'void'
-    ` as Promise<
-      {
-        id: string;
-        customer_id: string;
-        promised_date: string;
-        status: StoredPromiseStatus;
-        resolved_at: string | null;
-      }[]
-    >,
+    `,
   ]);
+
+  const customers = rawCustomers as CustomerRow[];
+  const entries = rawEntries as CustomerEntryRow[];
+  const promises = rawPromises as CustomerPromiseRow[];
 
   const entriesByCustomer = new Map<string, (BalanceEntry & AgingEntry)[]>();
   for (const e of entries) {

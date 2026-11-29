@@ -17,6 +17,29 @@ import { formatDateDisplay, todayKarachi } from "@/lib/dates";
 import { isValidUiLanguage, t, type UiLanguage } from "@/lib/i18n";
 import { StatusChip } from "@/components/StatusChip";
 
+type DashboardEntryRow = BalanceEntry & {
+  customer_id: string;
+  occurred_on: string;
+};
+
+interface DashboardPromiseRow {
+  id: string;
+  promised_date: string;
+  status: StoredPromiseStatus;
+  resolved_at: string | null;
+}
+
+interface RecentEntryRow {
+  id: string;
+  customer_id: string;
+  customer_name: string;
+  type: "credit" | "payment";
+  amount_pkr: number;
+  note: string;
+  occurred_on: string;
+  status: "recorded" | "confirmed" | "disputed" | "void";
+}
+
 export default async function ShopDashboardPage() {
   const session = await getSession();
   if (!session) redirect("/login");
@@ -29,27 +52,18 @@ export default async function ShopDashboardPage() {
   const now = new Date();
   const today = todayKarachi(now);
 
-  const [entries, promises, recentEntries] = await Promise.all([
+  const [rawEntries, rawPromises, rawRecentEntries] = await Promise.all([
     sql`
       SELECT customer_id, type, amount_pkr, status, occurred_on::text AS occurred_on
       FROM entries
       WHERE shop_id = ${session.shopId}
-    ` as Promise<
-      (BalanceEntry & { customer_id: string; occurred_on: string })[]
-    >,
+    `,
     sql`
       SELECT id, promised_date::text AS promised_date, status, resolved_at
       FROM promises
       WHERE shop_id = ${session.shopId}
         AND status != 'void'
-    ` as Promise<
-      {
-        id: string;
-        promised_date: string;
-        status: StoredPromiseStatus;
-        resolved_at: string | null;
-      }[]
-    >,
+    `,
     sql`
       SELECT e.id, e.customer_id, c.name AS customer_name, e.type, e.amount_pkr,
              e.note, e.occurred_on::text AS occurred_on, e.status
@@ -59,19 +73,12 @@ export default async function ShopDashboardPage() {
       WHERE e.shop_id = ${session.shopId}
       ORDER BY e.occurred_on DESC, e.created_at DESC
       LIMIT 8
-    ` as Promise<
-      {
-        id: string;
-        customer_id: string;
-        customer_name: string;
-        type: "credit" | "payment";
-        amount_pkr: number;
-        note: string;
-        occurred_on: string;
-        status: "recorded" | "confirmed" | "disputed" | "void";
-      }[]
-    >,
+    `,
   ]);
+
+  const entries = rawEntries as DashboardEntryRow[];
+  const promises = rawPromises as DashboardPromiseRow[];
+  const recentEntries = rawRecentEntries as RecentEntryRow[];
 
   // Compute total receivable across customers with positive balance
   const byCustomer = new Map<string, BalanceEntry[]>();
