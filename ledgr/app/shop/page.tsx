@@ -6,7 +6,8 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CalendarClock,
-  Sparkles,
+  Clock,
+  ShieldAlert,
   Wallet,
 } from "lucide-react";
 import { getSession, LANG_COOKIE_NAME } from "@/lib/auth";
@@ -24,7 +25,11 @@ type DashboardEntryRow = BalanceEntry & {
 
 interface DashboardPromiseRow {
   id: string;
+  customer_id: string;
+  customer_name: string;
   promised_date: string;
+  promised_amount_pkr: number;
+  paid_pkr: number;
   status: StoredPromiseStatus;
   resolved_at: string | null;
 }
@@ -40,6 +45,23 @@ interface RecentEntryRow {
   status: "recorded" | "confirmed" | "disputed" | "void";
 }
 
+interface DisputedItemRow {
+  id: string;
+  customer_id: string;
+  customer_name: string;
+  amount_pkr: number;
+  occurred_on: string;
+}
+
+interface StaleConfirmRow {
+  id: string;
+  entry_id: string;
+  customer_id: string;
+  customer_name: string;
+  amount_pkr: number;
+  sent_at: string;
+}
+
 export default async function ShopDashboardPage() {
   const session = await getSession();
   if (!session) redirect("/login");
@@ -51,18 +73,31 @@ export default async function ShopDashboardPage() {
   const sql = getSql();
   const now = new Date();
   const today = todayKarachi(now);
+  const twoDaysAgoIso = new Date(
+    now.getTime() - 2 * 24 * 60 * 60 * 1000
+  ).toISOString();
 
-  const [rawEntries, rawPromises, rawRecentEntries] = await Promise.all([
+  const [
+    rawEntries,
+    rawPromises,
+    rawRecentEntries,
+    rawDisputes,
+    rawStaleConfirms,
+  ] = await Promise.all([
     sql`
       SELECT customer_id, type, amount_pkr, status, occurred_on::text AS occurred_on
       FROM entries
       WHERE shop_id = ${session.shopId}
     `,
     sql`
-      SELECT id, promised_date::text AS promised_date, status, resolved_at
-      FROM promises
-      WHERE shop_id = ${session.shopId}
-        AND status != 'void'
+      SELECT p.id, p.customer_id, c.name AS customer_name,
+             p.promised_date::text AS promised_date, p.promised_amount_pkr,
+             p.paid_pkr, p.status, p.resolved_at
+      FROM promises p
+      INNER JOIN customers c ON c.id = p.customer_id AND c.shop_id = ${session.shopId}
+      WHERE p.shop_id = ${session.shopId}
+        AND p.status != 'void'
+      ORDER BY p.promised_date ASC
     `,
     sql`
       SELECT e.id, e.customer_id, c.name AS customer_name, e.type, e.amount_pkr,
@@ -74,13 +109,38 @@ export default async function ShopDashboardPage() {
       ORDER BY e.occurred_on DESC, e.created_at DESC
       LIMIT 8
     `,
+    sql`
+      SELECT e.id, e.customer_id, c.name AS customer_name, e.amount_pkr,
+             e.occurred_on::text AS occurred_on
+      FROM entries e
+      INNER JOIN customers c ON c.id = e.customer_id AND c.shop_id = ${session.shopId}
+      WHERE e.shop_id = ${session.shopId}
+        AND e.status = 'disputed'
+      ORDER BY e.occurred_on DESC
+      LIMIT 5
+    `,
+    sql`
+      SELECT cf.id, cf.entry_id, e.customer_id, c.name AS customer_name,
+             e.amount_pkr, cf.sent_at
+      FROM confirmations cf
+      INNER JOIN entries e ON e.id = cf.entry_id AND e.shop_id = ${session.shopId}
+      INNER JOIN customers c ON c.id = e.customer_id AND c.shop_id = ${session.shopId}
+      WHERE cf.shop_id = ${session.shopId}
+        AND cf.status = 'pending'
+        AND e.status != 'void'
+        AND cf.sent_at IS NOT NULL
+        AND cf.sent_at < ${twoDaysAgoIso}::timestamptz
+      ORDER BY cf.sent_at ASC
+      LIMIT 5
+    `,
   ]);
 
   const entries = rawEntries as DashboardEntryRow[];
   const promises = rawPromises as DashboardPromiseRow[];
   const recentEntries = rawRecentEntries as RecentEntryRow[];
+  const disputes = rawDisputes as DisputedItemRow[];
+  const staleConfirms = rawStaleConfirms as StaleConfirmRow[];
 
-  // Compute total receivable across customers with positive balance
   const byCustomer = new Map<string, BalanceEntry[]>();
   let todaysEntriesCount = 0;
 
@@ -99,12 +159,15 @@ export default async function ShopDashboardPage() {
     if (bal > 0) totalReceivablePkr += bal;
   }
 
-  let overduePromisesCount = 0;
-  for (const p of promises) {
-    if (derivePromiseState(p, now) === "broken") {
-      overduePromisesCount += 1;
-    }
-  }
+  const brokenPromises = promises.filter(
+    (p) => derivePromiseState(p, now) === "broken"
+  );
+  const overduePromisesCount = brokenPromises.length;
+
+  const hasAttentionItems =
+    disputes.length > 0 ||
+    staleConfirms.length > 0 ||
+    brokenPromises.length > 0;
 
   return (
     <div className="space-y-5">
@@ -150,18 +213,93 @@ export default async function ShopDashboardPage() {
         </div>
       </section>
 
-      {/* Clearly empty "Needs attention" slot reserved for Phase 2+ */}
-      <section className="rounded-2xl border border-dashed border-border bg-surface/70 p-4">
-        <div className="flex items-center gap-2 text-sm font-bold text-text">
-          <Sparkles className="h-4 w-4 text-gold" aria-hidden="true" />
-          <h2>{t(lang, "needsAttention")}</h2>
+      {/* Needs Attention (F3 disputes, >2d unanswered confirmations, broken promises) */}
+      <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-text">
+            <AlertTriangle className="h-4 w-4 text-terracotta" aria-hidden="true" />
+            <h2>{t(lang, "needsAttention")}</h2>
+          </div>
+          <span className="text-xs font-semibold text-muted">
+            {disputes.length + staleConfirms.length + brokenPromises.length}
+          </span>
         </div>
-        <p className="mt-1.5 text-sm font-medium text-text">
-          {t(lang, "needsAttentionEmptyTitle")}
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-muted">
-          {t(lang, "needsAttentionEmptyBody")}
-        </p>
+
+        {!hasAttentionItems ? (
+          <p className="mt-2 text-xs text-muted">
+            {lang === "ur"
+              ? "سب حسابات درست ہیں — کوئی متنازع اندراج یا گزرا ہوا وعدہ نہیں۔"
+              : "All clear — no disputes, stale confirmations, or broken promises."}
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {disputes.map((d) => (
+              <li key={`disp-${d.id}`}>
+                <Link
+                  href={`/shop/customers/${d.customer_id}`}
+                  className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-terracotta/30 bg-terracotta/8 px-3 py-2 text-xs hover:bg-terracotta/15"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-terracotta" aria-hidden="true" />
+                    <span className="truncate font-semibold text-text">
+                      {d.customer_name} ·{" "}
+                      {lang === "ur" ? "متنازع اندراج" : "Disputed entry"}
+                    </span>
+                  </div>
+                  <span className="shrink-0 font-bold text-terracotta">
+                    {formatPKR(d.amount_pkr, { lang })}
+                  </span>
+                </Link>
+              </li>
+            ))}
+
+            {staleConfirms.map((sc) => (
+              <li key={`conf-${sc.id}`}>
+                <Link
+                  href={`/shop/customers/${sc.customer_id}`}
+                  className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-gold/50 bg-gold/15 px-3 py-2 text-xs hover:bg-gold/25"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Clock className="h-4 w-4 shrink-0 text-ink" aria-hidden="true" />
+                    <span className="truncate font-semibold text-text">
+                      {sc.customer_name} ·{" "}
+                      {lang === "ur"
+                        ? "2 دن سے تصدیق باقی"
+                        : "Unanswered confirmation (>2d)"}
+                    </span>
+                  </div>
+                  <span className="shrink-0 font-bold text-text">
+                    {formatPKR(sc.amount_pkr, { lang })}
+                  </span>
+                </Link>
+              </li>
+            ))}
+
+            {brokenPromises.slice(0, 4).map((p) => (
+              <li key={`prom-${p.id}`}>
+                <Link
+                  href={`/shop/customers/${p.customer_id}`}
+                  className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-border bg-cream/70 px-3 py-2 text-xs hover:bg-mint/40"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-terracotta" aria-hidden="true" />
+                    <span className="truncate font-semibold text-text">
+                      {p.customer_name} ·{" "}
+                      {lang === "ur" ? "وعدہ گزر گیا" : "Broken promise"} (
+                      {formatDateDisplay(p.promised_date, lang)})
+                    </span>
+                  </div>
+                  <span className="shrink-0 font-bold text-terracotta">
+                    {formatPKR(
+                      Math.max(0, p.promised_amount_pkr - (p.paid_pkr ?? 0)),
+                      { lang }
+                    )}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {/* Recent Activity */}
@@ -234,6 +372,9 @@ export default async function ShopDashboardPage() {
                         {isCredit ? "+" : "-"}
                         {formatPKR(entry.amount_pkr, { lang })}
                       </span>
+                      {entry.status === "confirmed" && (
+                        <StatusChip variant="confirmed" label={t(lang, "confirmed")} />
+                      )}
                       {entry.status === "disputed" && (
                         <StatusChip variant="disputed" label={t(lang, "disputed")} />
                       )}

@@ -4,7 +4,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Camera,
   Home,
+  MessageCircleQuestion,
   Mic,
   Moon,
   Plus,
@@ -36,13 +38,13 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
   const [dark, setDark] = useState(false);
 
   useEffect(() => {
-    const updateOnline = () => setIsOffline(!navigator.onLine);
-    updateOnline();
-    window.addEventListener("online", updateOnline);
-    window.addEventListener("offline", updateOnline);
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => setIsOffline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
     return () => {
-      window.removeEventListener("online", updateOnline);
-      window.removeEventListener("offline", updateOnline);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
     };
   }, []);
 
@@ -95,7 +97,6 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
 
   return (
     <div className="min-h-screen bg-cream text-text pb-24">
-      {/* Offline Banner */}
       {isOffline && (
         <div
           role="status"
@@ -106,7 +107,6 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
         </div>
       )}
 
-      {/* Demo Banner */}
       {isDemo && (
         <div className="border-b border-gold/40 bg-gold/20 px-4 py-2">
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 text-xs font-semibold text-text">
@@ -127,7 +127,6 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
         </div>
       )}
 
-      {/* Top Bar */}
       <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-2.5">
           <Link
@@ -143,7 +142,20 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
             </div>
           </Link>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {features.photoImport && (
+              <Link
+                href="/shop/import"
+                aria-label={lang === "ur" ? "بہی کھاتہ امپورٹ" : "Import Bahi-Khata photo"}
+                className={`inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-border transition ${
+                  isActive("/shop/import")
+                    ? "bg-mint text-ink"
+                    : "bg-surface text-ink hover:bg-mint/60"
+                }`}
+              >
+                <Camera className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            )}
             <button
               type="button"
               onClick={toggleTheme}
@@ -161,19 +173,21 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="mx-auto w-full max-w-2xl px-4 py-5">{children}</main>
 
-      {/* Bottom Navigation — strictly feature-flagged so no unbuilt routes are linked */}
       <nav
         aria-label="Shop navigation"
         className="fixed bottom-0 inset-x-0 z-40 border-t border-border bg-surface/95 backdrop-blur"
       >
-        <div className="mx-auto grid max-w-2xl grid-cols-4 items-center px-2 py-1.5">
+        <div
+          className={`mx-auto grid max-w-2xl items-center px-1.5 py-1.5 ${
+            features.askLedgr ? "grid-cols-5" : "grid-cols-4"
+          }`}
+        >
           {features.dashboard && (
             <Link
               href="/shop"
-              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-semibold transition ${
+              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition ${
                 isActive("/shop")
                   ? "text-ink bg-mint/70"
                   : "text-muted hover:text-text"
@@ -187,7 +201,7 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
           {features.customers && (
             <Link
               href="/shop/customers"
-              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-semibold transition ${
+              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition ${
                 isActive("/shop/customers")
                   ? "text-ink bg-mint/70"
                   : "text-muted hover:text-text"
@@ -198,7 +212,6 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
             </Link>
           )}
 
-          {/* Central Primary Action: Mic button in Phase 2 when features.voiceEntry=true */}
           <Link
             href={features.voiceEntry ? "/shop/record" : "/shop/customers?new=1"}
             className="flex min-h-12 flex-col items-center justify-center gap-0.5"
@@ -226,10 +239,24 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
             </span>
           </Link>
 
+          {features.askLedgr && (
+            <Link
+              href="/shop/ask"
+              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition ${
+                isActive("/shop/ask")
+                  ? "text-ink bg-mint/70"
+                  : "text-muted hover:text-text"
+              }`}
+            >
+              <MessageCircleQuestion className="h-5 w-5" aria-hidden="true" />
+              <span>{lang === "ur" ? "پوچھیں" : "Ask"}</span>
+            </Link>
+          )}
+
           {features.settings && (
             <Link
               href="/shop/settings"
-              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-semibold transition ${
+              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition ${
                 isActive("/shop/settings")
                   ? "text-ink bg-mint/70"
                   : "text-muted hover:text-text"

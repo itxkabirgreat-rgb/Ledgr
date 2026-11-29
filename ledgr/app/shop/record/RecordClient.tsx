@@ -8,11 +8,14 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CheckCircle2,
+  ExternalLink,
   Keyboard,
+  Link2,
   Loader2,
   Mic,
   RotateCcw,
   Send,
+  ShieldCheck,
   Square,
   UserPlus,
 } from "lucide-react";
@@ -70,6 +73,16 @@ interface UndoState {
   customerName: string;
   newBalancePkr: number;
   secondsLeft: number;
+  confirmUrl?: string;
+  confirmWhatsappUrl?: string;
+}
+
+interface InlineAdvisor {
+  band: "new" | "green" | "amber" | "red";
+  score: number;
+  remaining_credit: number;
+  warn: boolean;
+  explanation: string;
 }
 
 export function RecordClient({
@@ -87,11 +100,9 @@ export function RecordClient({
   const [processing, setProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Typed fallback (always reachable; expanded on mic/AI error)
   const [typedText, setTypedText] = useState("");
   const [lastSource, setLastSource] = useState<"voice" | "text">("voice");
 
-  // Parsed result + editable Confirm Card state
   const [processed, setProcessed] = useState<ProcessedParse | null>(null);
   const [clientRequestId, setClientRequestId] = useState<string>("");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
@@ -103,15 +114,19 @@ export function RecordClient({
   const [noteInput, setNoteInput] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
-  // Inline create new customer inside confirm card
+  // Phase 3 inline Counter Advisor chip (never blocks saving)
+  const [advisorChip, setAdvisorChip] = useState<InlineAdvisor | null>(null);
+
+  // Inline create new customer
   const [creatingCustomer, setCreatingCustomer] = useState(false);
   const [newCustName, setNewCustName] = useState("");
   const [newCustPhone, setNewCustPhone] = useState("");
   const [savingNewCust, setSavingNewCust] = useState(false);
 
-  // 8-second Undo state
+  // 8-second Undo + optional confirmation link state
   const [undoState, setUndoState] = useState<UndoState | null>(null);
   const [undoing, setUndoing] = useState(false);
+  const [creatingConfirm, setCreatingConfirm] = useState(false);
 
   const recorderRef = useRef<RecorderSession | null>(null);
   const waveIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -125,9 +140,8 @@ export function RecordClient({
     };
   }, []);
 
-  // Countdown for 8-second Undo banner
   useEffect(() => {
-    if (!undoState) return;
+    if (!undoState || undoState.confirmUrl) return;
     if (undoState.secondsLeft <= 0) {
       setUndoState(null);
       return;
@@ -139,6 +153,39 @@ export function RecordClient({
     }, 1000);
     return () => clearTimeout(id);
   }, [undoState]);
+
+  const parsedAmount = Number.parseInt(amountInput, 10);
+  const amountValid =
+    Number.isInteger(parsedAmount) &&
+    parsedAmount >= 1 &&
+    parsedAmount <= 1_000_000;
+
+  // Fetch inline Counter Advisor chip for credit entries (advisory only — never blocks Save)
+  useEffect(() => {
+    if (!processed || entryType !== "credit" || !selectedCustomerId) {
+      setAdvisorChip(null);
+      return;
+    }
+    let cancelled = false;
+    const amt = amountValid ? parsedAmount : 0;
+    fetch(`/api/advisor/${selectedCustomerId}?amount=${amt}&fast=1`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setAdvisorChip({
+            band: data.band,
+            score: data.score,
+            remaining_credit: data.remaining_credit,
+            warn: Boolean(data.warn),
+            explanation: data.explanation,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [processed, entryType, selectedCustomerId, amountValid, parsedAmount]);
 
   function stopMeters() {
     if (waveIntervalRef.current) {
@@ -245,7 +292,6 @@ export function RecordClient({
       return;
     }
 
-    // Start recording
     setErrorMsg(null);
     setProcessed(null);
     try {
@@ -337,12 +383,6 @@ export function RecordClient({
     () => customers.find((c) => c.id === selectedCustomerId) ?? null,
     [customers, selectedCustomerId]
   );
-
-  const parsedAmount = Number.parseInt(amountInput, 10);
-  const amountValid =
-    Number.isInteger(parsedAmount) &&
-    parsedAmount >= 1 &&
-    parsedAmount <= 1_000_000;
 
   const remainingAfterPayment = useMemo(() => {
     if (entryType !== "payment" || !selectedCustomer || !amountValid) return 0;
@@ -441,6 +481,35 @@ export function RecordClient({
     }
   }
 
+  async function handleAskCustomerConfirm() {
+    if (!undoState || creatingConfirm) return;
+    setCreatingConfirm(true);
+    try {
+      const res = await fetch("/api/confirm/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entryId: undoState.entryId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error ?? "Could not create confirmation link", "error");
+        return;
+      }
+      setUndoState((prev) =>
+        prev
+          ? {
+              ...prev,
+              confirmUrl: data.url,
+              confirmWhatsappUrl: data.whatsappUrl,
+            }
+          : null
+      );
+      showToast("Confirmation link ready!", "success");
+    } finally {
+      setCreatingConfirm(false);
+    }
+  }
+
   const flagged = new Set(processed?.flaggedFields ?? []);
 
   return (
@@ -452,38 +521,74 @@ export function RecordClient({
         <Logo variant="mark" size={32} recording={recording} />
       </div>
 
-      {/* 8-Second Undo Banner */}
+      {/* 8-Second Undo + Optional Confirmation Link Banner */}
       {undoState && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/30 bg-mint p-4 text-sm text-ink"
+          className="space-y-3 rounded-2xl border border-ink/30 bg-mint p-4 text-sm text-ink"
         >
-          <div className="min-w-0 text-start">
-            <div className="flex items-center gap-1.5 font-bold">
-              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                {undoState.customerName}:{" "}
-                {formatPKR(undoState.newBalancePkr, { lang })}
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 text-start">
+              <div className="flex items-center gap-1.5 font-bold">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {undoState.customerName}:{" "}
+                  {formatPKR(undoState.newBalancePkr, { lang })}
+                </span>
+              </div>
+              <Link
+                href={`/shop/customers/${undoState.customerId}`}
+                className="mt-0.5 inline-block text-xs font-semibold underline"
+              >
+                {lang === "ur" ? "کھاتہ دیکھیں" : "View customer ledger"}
+              </Link>
             </div>
-            <Link
-              href={`/shop/customers/${undoState.customerId}`}
-              className="mt-0.5 inline-block text-xs font-semibold underline"
-            >
-              {lang === "ur" ? "کھاتہ دیکھیں" : "View customer ledger"}
-            </Link>
+            <div className="flex items-center gap-2">
+              {!undoState.confirmUrl && (
+                <button
+                  type="button"
+                  onClick={handleAskCustomerConfirm}
+                  disabled={creatingConfirm}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-ink/30 bg-surface px-3 text-xs font-semibold text-ink hover:bg-cream disabled:opacity-60"
+                >
+                  <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {creatingConfirm
+                      ? "Creating..."
+                      : "Ask customer to confirm"}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={undoing}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-ink px-4 text-xs font-semibold text-white hover:bg-ink-700 disabled:opacity-60"
+              >
+                <RotateCcw className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
+                <span>
+                  {undoing ? "Undoing..." : `Undo (${undoState.secondsLeft}s)`}
+                </span>
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={undoing}
-            className="inline-flex min-h-12 items-center gap-1.5 rounded-xl bg-ink px-4 text-xs font-semibold text-white hover:bg-ink-700 disabled:opacity-60"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
-            <span>
-              {undoing ? "Undoing..." : `Undo (${undoState.secondsLeft}s)`}
-            </span>
-          </button>
+
+          {undoState.confirmUrl && undoState.confirmWhatsappUrl && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface p-2.5 text-xs">
+              <span className="truncate font-mono text-text">
+                {undoState.confirmUrl}
+              </span>
+              <a
+                href={undoState.confirmWhatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-ink px-3 font-semibold text-white shrink-0"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-gold" />
+                <span>Send on WhatsApp</span>
+              </a>
+            </div>
+          )}
         </div>
       )}
 
@@ -530,7 +635,6 @@ export function RecordClient({
                   : "Tap to start speaking"}
           </p>
 
-          {/* Waveform Bars */}
           <div
             aria-hidden="true"
             className="mt-3 flex h-8 items-end justify-center gap-1.5"
@@ -620,7 +724,7 @@ export function RecordClient({
           <p className="mt-2 text-xs text-muted">
             {lang === "ur"
               ? "کسٹمر کا حساب دیکھنے کے لیے گاہکوں کی فہرست کھولیں۔"
-              : "Check live customer balances in your Customers list (Ask Ledgr chat unlocks in a later phase)."}
+              : "Check live customer balances in your Customers list."}
           </p>
           <Link
             href="/shop/customers"
@@ -671,6 +775,28 @@ export function RecordClient({
                 </li>
               ))}
             </ul>
+          )}
+
+          {/* Inline Counter Advisor chip (F2) — warns on large credit, NEVER blocks Save */}
+          {entryType === "credit" && advisorChip && (
+            <div
+              className={`mt-3 flex items-start gap-2 rounded-xl border p-3 text-xs ${
+                advisorChip.warn || advisorChip.band === "red"
+                  ? "border-terracotta/40 bg-terracotta/10 text-terracotta"
+                  : advisorChip.band === "green"
+                    ? "border-ink/30 bg-mint/70 text-ink"
+                    : "border-gold/60 bg-gold/15 text-text"
+              }`}
+            >
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div>
+                <div className="font-bold uppercase">
+                  Advisor ({advisorChip.band} · {advisorChip.score}/100)
+                  {advisorChip.warn ? " — Exceeds suggested room" : ""}
+                </div>
+                <div className="mt-0.5">{advisorChip.explanation}</div>
+              </div>
+            </div>
           )}
 
           <form onSubmit={handleConfirmSave} className="mt-4 space-y-4">
@@ -895,7 +1021,6 @@ export function RecordClient({
               </div>
             </div>
 
-            {/* Remainder promise option for payments (Item 9) */}
             {entryType === "payment" &&
               remainingAfterPayment > 0 &&
               promisedDate && (
@@ -915,7 +1040,6 @@ export function RecordClient({
                 </label>
               )}
 
-            {/* Items & Note */}
             <div>
               <label
                 htmlFor="confirm-note"
@@ -946,7 +1070,9 @@ export function RecordClient({
               ) : (
                 <span>
                   {entryType === "credit"
-                    ? "Confirm & Save Credit"
+                    ? advisorChip?.warn
+                      ? "Give Anyway & Save Credit"
+                      : "Confirm & Save Credit"
                     : "Confirm & Save Payment"}
                 </span>
               )}

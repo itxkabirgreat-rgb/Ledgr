@@ -1,4 +1,4 @@
--- Ledgr Canonical Schema (Phase 1 + Amendment 1 from Phase 2)
+-- Ledgr Canonical Schema (Phase 1 + Amendment 1 + Migration 003)
 -- PostgreSQL / Neon Serverless
 -- Idempotent: safe to run repeatedly via scripts/migrate.ts
 
@@ -138,6 +138,25 @@ CREATE TABLE IF NOT EXISTS item_prices (
   item_key text NOT NULL,
   sell_price numeric NOT NULL CHECK (sell_price >= 0),
   PRIMARY KEY (shop_id, item_key)
+);
+
+-- 12. briefings (Migration 003)
+CREATE TABLE IF NOT EXISTS briefings (
+  shop_id uuid NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+  day date NOT NULL,
+  lang text NOT NULL,
+  text text NOT NULL,
+  facts jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (shop_id, day, lang)
+);
+
+-- 13. public_rate (Migration 003)
+CREATE TABLE IF NOT EXISTS public_rate (
+  bucket text NOT NULL,
+  window_start timestamptz NOT NULL,
+  count integer NOT NULL DEFAULT 0 CHECK (count >= 0),
+  PRIMARY KEY (bucket, window_start)
 );
 
 -- Canonical Indexes

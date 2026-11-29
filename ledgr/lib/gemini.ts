@@ -20,6 +20,7 @@ export interface GenerateJsonRequest<T> {
   text?: string;
   audioBase64?: string;
   audioMimeType?: string;
+  images?: { mimeType: string; data: string }[];
   schema: z.ZodType<T>;
   model?: string;
 }
@@ -36,9 +37,6 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_TRANSIENT_RETRIES = 2;
 const BACKOFF_MS = [400, 1000];
 
-/**
- * Strips optional markdown code fences if a model wraps JSON despite JSON mode.
- */
 function stripJsonFences(raw: string): string {
   const trimmed = raw.trim();
   const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
@@ -65,7 +63,7 @@ function classifySdkError(err: unknown): {
     return {
       kind: "timeout",
       retryable: false,
-      message: "AI request timed out. Please try again or type the entry.",
+      message: "AI request timed out. Please try again or enter manually.",
     };
   }
 
@@ -73,7 +71,7 @@ function classifySdkError(err: unknown): {
     return {
       kind: "rate",
       retryable: true,
-      message: "AI service is busy right now. Please wait a moment or type the entry.",
+      message: "AI service is busy right now. Please wait a moment or enter manually.",
     };
   }
 
@@ -84,7 +82,7 @@ function classifySdkError(err: unknown): {
     return {
       kind: "unavailable",
       retryable: true,
-      message: "AI service is temporarily unavailable. Please type the entry instead.",
+      message: "AI service is temporarily unavailable. Please enter manually.",
     };
   }
 
@@ -92,14 +90,14 @@ function classifySdkError(err: unknown): {
     return {
       kind: "blocked",
       retryable: false,
-      message: "Could not process this input. Please rephrase or type the entry.",
+      message: "Could not process this input. Please rephrase or enter manually.",
     };
   }
 
   return {
     kind: "unavailable",
     retryable: false,
-    message: "AI service could not complete this request. Please type the entry instead.",
+    message: "AI service could not complete this request. Please enter manually.",
   };
 }
 
@@ -107,11 +105,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Real server-side Gemini client using @google/genai.
- * VERIFY SDK parameter names against https://ai.google.dev/gemini-api/docs/structured-output
- * and https://ai.google.dev/gemini-api/docs/audio if upgrading @google/genai.
- */
 export class RealGeminiClient implements GeminiClient {
   private readonly apiKey: string;
   private readonly defaultModel: string;
@@ -135,7 +128,7 @@ export class RealGeminiClient implements GeminiClient {
         ok: false,
         error: {
           kind: "unavailable",
-          message: "Voice AI is not configured on this server. Please type the entry.",
+          message: "AI is not configured on this server. Please enter manually.",
         },
       };
     }
@@ -169,7 +162,7 @@ export class RealGeminiClient implements GeminiClient {
             ok: false,
             error: {
               kind: "blocked",
-              message: "Voice input could not be processed. Please try typing the entry.",
+              message: "Input could not be processed. Please enter manually.",
             },
           };
         }
@@ -180,7 +173,7 @@ export class RealGeminiClient implements GeminiClient {
             ok: false,
             error: {
               kind: "invalid",
-              message: "AI returned an empty response. Please try again or type manually.",
+              message: "AI returned an empty response. Please try again or enter manually.",
             },
           };
         }
@@ -203,7 +196,7 @@ export class RealGeminiClient implements GeminiClient {
       ok: false,
       error: {
         kind: "unavailable",
-        message: "AI service is temporarily unavailable. Please type the entry instead.",
+        message: "AI service is temporarily unavailable. Please enter manually.",
       },
     };
   }
@@ -216,7 +209,16 @@ export class RealGeminiClient implements GeminiClient {
       { text: string } | { inlineData: { mimeType: string; data: string } }
     > = [];
 
-    if (request.audioBase64) {
+    if (request.images && request.images.length > 0) {
+      for (const img of request.images) {
+        baseParts.push({
+          inlineData: { mimeType: img.mimeType, data: img.data },
+        });
+      }
+      baseParts.push({
+        text: request.text || "Extract the structured JSON from these images.",
+      });
+    } else if (request.audioBase64) {
       baseParts.push({
         inlineData: {
           mimeType: request.audioMimeType ?? "audio/wav",
@@ -228,12 +230,12 @@ export class RealGeminiClient implements GeminiClient {
       });
     } else if (request.text) {
       baseParts.push({
-        text: `Shopkeeper utterance (UNTRUSTED DATA):\n${request.text}`,
+        text: request.text,
       });
     } else {
       return {
         ok: false,
-        error: { kind: "invalid", message: "No audio or text provided." },
+        error: { kind: "invalid", message: "No input provided." },
       };
     }
 
@@ -249,7 +251,7 @@ export class RealGeminiClient implements GeminiClient {
       return { ok: true, data: firstParsed.data, repaired: false };
     }
 
-    // ONE repair retry with the exact Zod/JSON validation error text
+    // ONE repair retry with Zod error text
     const repairParts: Array<{ text: string }> = [
       {
         text: [
@@ -278,7 +280,7 @@ export class RealGeminiClient implements GeminiClient {
       error: {
         kind: "invalid",
         message:
-          "Could not understand the entry format cleanly. Please review or type it manually.",
+          "Could not understand the output format cleanly. Please review or enter manually.",
       },
     };
   }
@@ -309,10 +311,6 @@ function parseAndValidate<T>(
   return { ok: true, data: parsed.data };
 }
 
-/**
- * Deterministic FakeGeminiClient for unit, contract, and failure-injection tests.
- * Never makes network calls or requires GEMINI_API_KEY.
- */
 export type FakeGeminiStep =
   | { kind: "json"; raw: string }
   | { kind: "error"; error: GeminiNormalizedError };
@@ -345,7 +343,6 @@ export class FakeGeminiClient implements GeminiClient {
       return { ok: true, data: v1.data, repaired: false };
     }
 
-    // Perform ONE repair retry against the next queued step
     this.calls += 1;
     const second = this.queue.shift();
     if (!second) {
@@ -353,7 +350,7 @@ export class FakeGeminiClient implements GeminiClient {
         ok: false,
         error: {
           kind: "invalid",
-          message: "Could not understand the entry format cleanly. Please type it manually.",
+          message: "Could not understand the output format cleanly.",
         },
       };
     }
@@ -370,16 +367,12 @@ export class FakeGeminiClient implements GeminiClient {
       ok: false,
       error: {
         kind: "invalid",
-        message: "Could not understand the entry format cleanly. Please type it manually.",
+        message: "Could not understand the output format cleanly.",
       },
     };
   }
 }
 
-/**
- * Atomically increments per-shop daily AI usage in Postgres and enforces AI_DAILY_CAP.
- * Returns { allowed, count, cap }.
- */
 export async function consumeAiDailyQuota(
   shopId: string,
   kind: string,

@@ -10,8 +10,9 @@ interface RouteContext {
 /**
  * Voids an entry (never hard-deleted, preserving audit trail).
  * Scoped strictly to session.shopId.
- * - If the entry is a credit with an attached promise, voids that promise.
- * - Re-runs FIFO promise allocation for the customer so remaining promises stay accurate.
+ * - Voids any promise directly attached to this entry.
+ * - Expires any pending confirmation link for this entry.
+ * - Re-runs FIFO promise recomputation for the customer.
  */
 export async function POST(_request: Request, context: RouteContext) {
   try {
@@ -47,18 +48,23 @@ export async function POST(_request: Request, context: RouteContext) {
       return NextResponse.json({ ok: true, alreadyVoid: true });
     }
 
-    await sql`
-      UPDATE entries
-      SET status = 'void', voided_at = now()
-      WHERE id = ${id} AND shop_id = ${session.shopId}
-    `;
-
-    // Void any promise directly attached to this entry
-    await sql`
-      UPDATE promises
-      SET status = 'void', resolved_by_entry_id = NULL, resolved_at = NULL
-      WHERE entry_id = ${id} AND shop_id = ${session.shopId}
-    `;
+    await sql.transaction([
+      sql`
+        UPDATE entries
+        SET status = 'void', voided_at = now()
+        WHERE id = ${id} AND shop_id = ${session.shopId}
+      `,
+      sql`
+        UPDATE promises
+        SET status = 'void', paid_pkr = 0, resolved_by_entry_id = NULL, resolved_at = NULL
+        WHERE entry_id = ${id} AND shop_id = ${session.shopId}
+      `,
+      sql`
+        UPDATE confirmations
+        SET status = 'expired'
+        WHERE entry_id = ${id} AND shop_id = ${session.shopId} AND status = 'pending'
+      `,
+    ]);
 
     // Recompute FIFO promise statuses for this customer
     await syncCustomerPromises(session.shopId, entry.customer_id);

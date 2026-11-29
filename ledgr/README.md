@@ -4,30 +4,50 @@
 
 A voice-first *udhaar* (credit) ledger for kiryana and small neighborhood shops in Pakistan. Built for the **GDG on Campus COMSATS Lahore — Problem to Product** hackathon (*Theme: Business & Financial Inclusion*).
 
-> **Live Demo:** `[TODO: add Vercel production URL]`
+- **Live App:** `[TODO: add your final Vercel production URL, e.g. https://ledgr-theta-wine.vercel.app]`
+- **Demo One-Tap URL:** `/demo` (or manual login at `/login` — Mobile `0300 1234567`, PIN `1234`)
 
 ---
 
 ## Problem & Who Has It
 
-Neighborhood kiryana shopkeepers across Pakistan extend daily credit (*udhaar*) to regular families and workers. Most still track balances in paper *bahi-khata* notebooks or typing-heavy mobile apps, which leads to missed entries during rush hours, disputes over amounts, and social awkwardness when asking neighbors to pay on time.
+Neighborhood kiryana shopkeepers across Pakistan extend daily credit (*udhaar*) to regular families and workers. Most still track credit in paper *bahi-khata* notebooks or typing-heavy apps, which leads to missed entries during rush hours, disputes over amounts, awkwardness when asking neighbors to pay, and guesswork about whom to trust.
 
 Ledgr's promise: **zero typing, proof of every entry, and calm help deciding whom to trust.**
 
-### Competitor Comparison
-`[TODO: my real comparison]`
+### Comparison with Existing Apps
+
+| Capability | Ledgr | Existing Paper / Mobile Apps |
+| --- | --- | --- |
+| Voice-first Urdu / Roman Urdu entry | Yes (16 kHz WAV + typed fallback) | `[TODO: my real comparison]` |
+| Customer confirmation proof link | Yes (no-login `/c/[token]` + WhatsApp) | `[TODO: my real comparison]` |
+| Promise tracking & Counter Advisor | Yes (FIFO allocation + transparent score) | `[TODO: my real comparison]` |
+| Bahi-khata photo import | Yes (reviewable, duplicate-checked) | `[TODO: my real comparison]` |
+
+---
+
+## Features Built
+
+- **F1 Voice Entry + Promise Capture (`/shop/record`):** 16 kHz mono WAV capture (25 s max) + always-visible typed fallback + 6 sample chips, Urdu/Roman-Urdu/Punjabi parsing, Confirm Card with confidence flags, idempotent save (`client_request_id`), and 8-second Undo.
+- **F2 Counter Advisor (`/api/advisor/[customerId]`):** Pure deterministic 0–100 score with named weights, transparent factor breakdown, suggested credit limit, and non-blocking inline warning chip ("Give Anyway" always available).
+- **F3 Customer Confirmation Link (`/c/[token]`):** Cryptographic 32-byte base64url token (only SHA-256 stored), resend rotation, 7-day expiry, no-login bilingual EN/Urdu RTL page, one-time response (`confirmed` or `disputed`), and Dashboard **Needs Attention**.
+- **F4 Bahi-Khata Photo Import (`/shop/import`):** Up to 3 client-compressed JPEGs, Gemini vision extraction, code-assembled dates, duplicate detection, customer merge preview, totals check, and atomic commit.
+- **F5 Tone-Aware Reminders (`/api/reminders/draft`):** `soft`/`neutral`/`firm` drafts in Roman Urdu, Urdu, or English with strict safety deny-lists, `<= 280` chars, exact Rs amount check, 3-day warning, and deterministic template fallback.
+- **F7 Ask Ledgr + Daily Briefing (`/shop/ask`, `/api/briefing`):** Read-only shop-scoped function calling with invented-number verification fallback, cached daily briefing, and `speechSynthesis` audio playback with graceful Urdu fallback.
+- *(STRETCH F6 Supplier Bill Margin Alert was intentionally not built so zero unfinished features or dead links exist.)*
 
 ---
 
 ## Tech Stack
 
 - **Framework:** Next.js `16.4.6` (App Router, TypeScript, `proxy.ts` boundary auth)
-- **Styling:** Tailwind CSS `4.3.5` (mobile-first at `360px`, light/dark tokens, RTL logical properties)
-- **Database:** Neon Serverless Postgres via `@neondatabase/serverless` `1.2.1` (parameterized tagged-template SQL, no ORM)
-- **Validation & Auth:** `zod` `4.6.7`, `jose` `6.2.18` (HS256 httpOnly JWT cookie), `node:crypto` `scrypt` (per-user salted PIN hashing + `timingSafeEqual`)
-- **AI (Phase 2+):** `@google/genai` `3.6.1` server-side only (`GEMINI_MODEL` via env)
+- **Styling:** Tailwind CSS `4.3.5` (mobile-first at `360 px`, light/dark tokens, RTL CSS logical properties, `Sora` + `Inter` + `Noto Naskh Arabic`)
+- **Database:** Neon Serverless Postgres via `@neondatabase/serverless` `1.2.1` (parameterized SQL, no ORM)
+- **AI:** `@google/genai` `3.6.1` server-side only (`GEMINI_MODEL` via env; `GeminiClient` interface with `RealGeminiClient` and `FakeGeminiClient`)
+- **Security & Validation:** `zod` `4.6.7`, `jose` `6.2.18` (HS256 httpOnly JWT cookie), `node:crypto` `scrypt` + `timingSafeEqual`, 5-attempt/15-min login lockout, per-shop `ai_usage` daily cap, `public_rate` IP-hash limiter, baseline security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`)
 - **Testing:** `vitest` `5.1.2`
-- **Deployment:** Vercel + Neon
+
+*(Note on CSP: a strict Content-Security-Policy header is intentionally omitted in `next.config.ts` to avoid breaking Next.js inline hydration scripts and `next/font` without nonce plumbing.)*
 
 ---
 
@@ -36,106 +56,74 @@ Ledgr's promise: **zero typing, proof of every entry, and calm help deciding who
 ```text
 ledgr/
 ├── app/
-│   ├── api/
-│   │   ├── auth/{register,login,logout,demo,reset-demo}/
-│   │   ├── customers/ & customers/[id]/
-│   │   ├── entries/ & entries/[id]/void/
-│   │   └── shop/settings/
-│   ├── demo/                  # One-tap demo login
-│   ├── login/                 # Sign in + Create shop
-│   ├── shop/                  # Authenticated dashboard, customers, customer detail, settings
-│   ├── icon.tsx, apple-icon.tsx, opengraph-image.tsx, manifest.ts
-│   └── page.tsx               # Public landing page
-├── components/                # Logo, AppShell, LanguageToggle, StatusChip, ToastProvider
+│   ├── api/{auth,customers,entries,voice,confirm,reminders,advisor,import,ask,briefing,eval,shop}/
+│   ├── c/[token]/               # Public no-login confirmation page (noindex)
+│   ├── admin/eval/              # 40-case eval harness (EVAL_ENABLED=true only)
+│   ├── demo/, login/, page.tsx
+│   └── shop/{page,customers,record,import,ask,settings}/
+├── components/                  # Logo, AppShell, LanguageToggle, StatusChip, ToastProvider, BriefingCard
 ├── db/
-│   └── schema.sql             # Complete canonical PostgreSQL schema (11 tables + indexes)
-├── lib/                       # Pure business logic (balance, promises, aging, names, phone, dates, rateLimit, i18n, auth, db, schemas, features)
-├── scripts/
-│   ├── migrate.ts             # Idempotent schema runner
-│   └── seed.ts                # Idempotent Demo Kiryana Store seeder
-├── tests/                     # Vitest unit tests
-└── proxy.ts                   # Next.js 16 route protection for /shop/*
+│   ├── schema.sql               # Complete canonical schema (13 tables + indexes)
+│   └── migrations/              # 002_phase2.sql, 003_phase34.sql + rollbacks
+├── docs/                        # fixture-derivation.md, audio-test-template.csv, i18n-review.md, SUBMISSION_KIT.md
+├── lib/                         # Pure business logic + GeminiClient + WAV codec + tools
+├── public/samples/              # Fictional bahi-khata sample page
+├── scripts/                     # migrate.ts, seed.ts, security-audit.mjs
+├── tests/                       # Vitest unit, contract, and failure-injection suites + 40 fixtures
+├── proxy.ts                     # Next.js 16 route guard for /shop/*
+└── TEST_REPORT.md               # Verification report template
 ```
 
 ---
 
 ## Local Setup
 
-**Prerequisites:** Node.js `>= 22.12.0` (required by Vitest 5) and a Neon Postgres database.
-
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Configure environment variables
-cp .env.example .env.local
-# Fill in DATABASE_URL and SESSION_SECRET (openssl rand -hex 32)
-
-# 3. Apply canonical database schema (idempotent)
-npm run db:migrate
-
-# 4. Seed fictional demo shop (idempotent)
-npm run db:seed
-
-# 5. Run unit tests and typecheck
-npm test
+cp .env.example .env.local       # Set DATABASE_URL, SESSION_SECRET (32+ chars), GEMINI_API_KEY, GEMINI_MODEL
+npm run db:migrate               # Applies full db/schema.sql (idempotent)
+npm run db:seed                  # Seeds Demo Kiryana Store (idempotent)
 npm run typecheck
-
-# 6. Start dev server
+npm test
+npm run build
 npm run dev
 ```
 
 ---
 
-## Demo Notes & Demo Login
+## Demo Login & 90-Second Demo Script
 
-- **One-Tap Demo URL:** `/demo`
-- **Manual Demo Login (`/login`):**
-  - Shop: **Demo Kiryana Store** *(100% fictional data)*
-  - Mobile: `0300 1234567`
-  - PIN: `1234`
-- **Included Scenarios:** 10 fictional customers (Urdu & Roman Urdu names), 59 entries across the last 90 days (relative dates), reliable payer, chronic late payer, brand-new customer, disputed entry, open/broken/partial/kept promises, and 2 pending confirmations.
-- **Reset Demo:** Tap **Reset Demo** in the top banner or Settings to restore the fresh dataset (restricted to `is_demo = true` shops).
+- **One-Tap Demo:** `/demo` → **Demo Kiryana Store** (`0300 1234567`, PIN `1234`, 10 fictional customers, 59 entries across 90 days). Tap **Reset Demo** in the top banner anytime.
+- **End-to-End Demo Flow:** Speak/type on `/shop/record` → inspect inline Counter Advisor chip → Confirm & Save → click **Ask customer to confirm** → open `/c/[token]` in a private window → confirm → return to shop and see `Confirmed` badge + updated balance → draft a tone-aware reminder → ask Ledgr a question on `/shop/ask` and play the Daily Briefing.
 
 ---
 
-## Evaluation & User Validation
+## Evaluation & Validation
+
+### Text Eval Harness (40 Hand-Derived Cases, Fixed `now = 2026-11-30`)
+| Metric | Run 1 | Run 2 | Run 3 | Range |
+| --- | --- | --- | --- | --- |
+| Intent | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` |
+| Customer | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` |
+| Amount | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` |
+| Resolved Dates | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` |
+
+### Real Spoken Audio Accuracy (30 Utterances — `docs/audio-test-template.csv`)
+- `[TODO: real audio accuracy]`
+
+### Head-to-Head Timing (Voice vs Manual Typing)
+| Method | Avg Seconds per Entry | Sample Size |
+| --- | --- | --- |
+| Ledgr Voice Entry | `[TODO: real data]` | `[TODO: real data]` |
+| Manual Typing | `[TODO: real data]` | `[TODO: real data]` |
 
 ### Shopkeeper Interviews
-| Shopkeeper | Location | Current Method | Key Pain Point | Notes |
-| --- | --- | --- | --- | --- |
-| `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` |
-
-### Timing & Accuracy Tests
-| Metric | Target | Measured Result | Sample Size |
-| --- | --- | --- | --- |
-| Voice entry end-to-end latency | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` |
-| Roman-Urdu / Urdu extraction accuracy | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` |
-| Manual entry time (baseline) | `[TODO: real data]` | `[TODO: real data]` | `[TODO: real data]` |
+- `[TODO: real data]`
 
 ---
 
-## Deployment Checklist (Vercel + Neon)
+## Limitations, Privacy & Transparency
 
-1. Create a Neon Postgres project and copy the pooled connection string (`DATABASE_URL`).
-2. Import the GitHub repository into Vercel and add environment variables:
-   - `DATABASE_URL`
-   - `SESSION_SECRET` (`openssl rand -hex 32`)
-   - `APP_URL` (your production `https://<project>.vercel.app` URL)
-   - `GEMINI_API_KEY` (server-only; required starting Phase 2)
-   - `GEMINI_MODEL` (default `gemini-3.8-flash` — VERIFY at https://ai.google.dev/gemini-api/docs/models)
-   - `AI_DAILY_CAP` (`200`)
-   - `EVAL_ENABLED` (`false`)
-3. Run migration & seed against the production Neon DB:
-   ```bash
-   DATABASE_URL="..." npm run db:migrate
-   DATABASE_URL="..." npm run db:seed
-   ```
-4. Deploy on Vercel and run the smoke test:
-   - Visit `/` -> toggle EN/اردو -> verify zero horizontal overflow at `360px`
-   - Tap **Try Demo Shop** (`/demo`) -> lands on `/shop` with non-zero Total Receivable and Overdue Promises
-   - Open a customer -> add credit, add payment, void entry -> confirm balance updates immediately
-   - Tap **Reset Demo** -> verify fresh seed restores cleanly
-   - Register a new shop at `/login` -> attempt `POST /api/auth/reset-demo` -> confirm `403`
-   - Open another shop's customer UUID -> confirm `404`
-   - Enter 5 wrong PINs on `/login` -> confirm 15-minute lockout (`429`)
+- **Limitations:** Browser `speechSynthesis` Urdu voice availability varies by OS/browser (Ledgr detects missing Urdu voices and falls back to large-type text). Handwritten photo OCR accuracy depends on lighting and legibility, so every row requires human review before commit.
+- **Privacy & Safety:** All queries are strictly scoped by `shop_id` from the signed `httpOnly` JWT. Audio and full transcripts are never logged. Confirmation links store only SHA-256 hashes and disclose only the single entry's minimal details. Counter Advisor scores use only that shop's own records and never block a shopkeeper's decision.
+- **Transparency Note:** AI coding assistance was used during development; all architecture, business rules, prompts, security checks, and code were reviewed, tested, and deployed by the author.
