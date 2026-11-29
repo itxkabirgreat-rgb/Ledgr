@@ -10,8 +10,10 @@ export const features = {
   settings: true,
   demoMode: true,
 
-  // Phase 2+ — not yet built
-  voiceEntry: false,       // /shop/record
+  // Phase 2 (Voice Entry F1) — active
+  voiceEntry: true,        // /shop/record
+
+  // Phase 3+ — not yet built
   confirmationLink: false, // /c/[token]
   photoImport: false,      // /shop/import
   counterAdvisor: false,   // /api/advisor/[customerId]

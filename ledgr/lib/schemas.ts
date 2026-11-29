@@ -74,6 +74,12 @@ export const updateCustomerSchema = z.object({
   archived: z.boolean().optional(),
 });
 
+const entryItemSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  qty: z.number().positive().nullable().optional().default(null),
+  unit: z.string().trim().max(40).nullable().optional().default(null),
+});
+
 export const createEntrySchema = z.object({
   customerId: z.string().uuid("Invalid customer ID"),
   type: z.enum(["credit", "payment"]),
@@ -81,10 +87,24 @@ export const createEntrySchema = z.object({
     .number()
     .int("Amount must be a whole PKR integer")
     .positive("Amount must be greater than 0")
-    .max(50_000_000, "Amount exceeds single-entry limit"),
+    .max(1_000_000, "Amount must be between Rs 1 and Rs 1,000,000"),
   note: z.string().trim().max(300).optional().default(""),
   occurredOn: isoDateSchema.optional(),
   promisedDate: isoDateSchema.optional().nullable(),
+  // Phase 2 additive fields (optional so Phase 1 callers remain 100% compatible)
+  clientRequestId: z.string().uuid().optional().nullable(),
+  source: z.enum(["voice", "text", "manual", "import"]).optional().default("manual"),
+  items: z.array(entryItemSchema).max(30).optional().default([]),
+  rawTranscript: z.string().max(1000).optional().nullable(),
+  confidence: z
+    .object({
+      customer: z.number().min(0).max(1),
+      amount: z.number().min(0).max(1),
+      date: z.number().min(0).max(1),
+      intent: z.number().min(0).max(1),
+    })
+    .optional()
+    .nullable(),
 });
 
 export const updateSettingsSchema = z.object({

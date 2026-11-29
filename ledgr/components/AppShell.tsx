@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Home,
+  Mic,
   Moon,
   Plus,
   RotateCcw,
@@ -197,17 +198,31 @@ export function AppShell({ shopName, isDemo, lang, children }: AppShellProps) {
             </Link>
           )}
 
-          {/* Central Primary Action: manual entry in Phase 1 (voice mic replaces this in Phase 2 when features.voiceEntry=true) */}
+          {/* Central Primary Action: Mic button in Phase 2 when features.voiceEntry=true */}
           <Link
             href={features.voiceEntry ? "/shop/record" : "/shop/customers?new=1"}
             className="flex min-h-12 flex-col items-center justify-center gap-0.5"
-            aria-label={t(lang, "navAddEntry")}
+            aria-label={features.voiceEntry ? (lang === "ur" ? "بول کر لکھیں" : "Speak") : t(lang, "navAddEntry")}
           >
-            <span className="flex h-12 w-12 -mt-4 items-center justify-center rounded-full bg-ink text-white shadow-md ring-4 ring-surface">
-              <Plus className="h-6 w-6 text-gold" aria-hidden="true" />
+            <span
+              className={`flex h-13 w-13 -mt-4 items-center justify-center rounded-full shadow-md ring-4 ring-surface transition ${
+                isActive("/shop/record")
+                  ? "bg-ink-700 text-white"
+                  : "bg-ink text-white hover:bg-ink-700"
+              }`}
+            >
+              {features.voiceEntry ? (
+                <Mic className="h-6 w-6 text-gold" aria-hidden="true" />
+              ) : (
+                <Plus className="h-6 w-6 text-gold" aria-hidden="true" />
+              )}
             </span>
             <span className="text-[11px] font-semibold text-ink">
-              {t(lang, "navAddEntry")}
+              {features.voiceEntry
+                ? lang === "ur"
+                  ? "بولیں"
+                  : "Speak"
+                : t(lang, "navAddEntry")}
             </span>
           </Link>
 

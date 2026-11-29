@@ -1,4 +1,4 @@
--- Ledgr Canonical Schema (Phase 1 — Complete)
+-- Ledgr Canonical Schema (Phase 1 + Amendment 1 from Phase 2)
 -- PostgreSQL / Neon Serverless
 -- Idempotent: safe to run repeatedly via scripts/migrate.ts
 
@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS entries (
   raw_transcript text NULL,
   confidence jsonb NULL,
   status text NOT NULL DEFAULT 'recorded' CHECK (status IN ('recorded', 'confirmed', 'disputed', 'void')),
+  client_request_id uuid NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   voided_at timestamptz NULL
 );
@@ -57,6 +58,7 @@ CREATE TABLE IF NOT EXISTS promises (
   entry_id uuid NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
   promised_date date NOT NULL,
   promised_amount_pkr integer NOT NULL CHECK (promised_amount_pkr > 0),
+  paid_pkr integer NOT NULL DEFAULT 0 CHECK (paid_pkr >= 0),
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'kept', 'partial', 'void')),
   resolved_by_entry_id uuid NULL REFERENCES entries(id) ON DELETE SET NULL,
   resolved_at timestamptz NULL,
@@ -141,6 +143,10 @@ CREATE TABLE IF NOT EXISTS item_prices (
 -- Canonical Indexes
 CREATE INDEX IF NOT EXISTS idx_entries_shop_customer_occurred
   ON entries (shop_id, customer_id, occurred_on);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_entries_shop_client_request
+  ON entries (shop_id, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_promises_shop_status_date
   ON promises (shop_id, status, promised_date);
