@@ -87,12 +87,11 @@ export default async function PublicConfirmationPage({ params }: PageProps) {
     return <GenericInvalidConfirmation />;
   }
 
-  const isExpired =
+  if (
     record.confirm_status === "expired" ||
-    new Date(record.expires_at).getTime() < Date.now();
-  const isVoided = record.entry_status === "void";
-
-  if (isExpired || isVoided) {
+    new Date(record.expires_at).getTime() < Date.now() ||
+    record.entry_status === "void"
+  ) {
     return <GenericInvalidConfirmation />;
   }
 
